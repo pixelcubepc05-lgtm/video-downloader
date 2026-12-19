@@ -35,7 +35,7 @@ from flask import (
 )
 from PIL import Image
 from yt_dlp import YoutubeDL
-from yt_dlp.utils import DownloadCancelled, DownloadError
+from yt_dlp.utils import DownloadCancelled, DownloadError, smuggle_url
 
 app = Flask(__name__)
 
@@ -64,7 +64,7 @@ SUPPORTED_SITES = {
     "pinterest": ("pin.it",),  # plus every pinterest.<country> domain, see detect_site
 }
 PINTEREST_HOST = re.compile(r"(?:^|\.)pinterest\.(?:com?\.)?[a-z]{2,4}$")
-SITE_NAMES = "Facebook, YouTube, Instagram, TikTok, X, Reddit, LinkedIn or Pinterest"
+SITE_NAMES = "video page"
 # Short-link hosts we expand ourselves before handing the URL to yt-dlp.
 SHORT_LINK_HOSTS = {"pin.it", "t.co", "lnkd.in", "redd.it", "vm.tiktok.com", "vt.tiktok.com"}
 # Sites whose posts can hold several images/videos (carousels, galleries, threads).
@@ -142,7 +142,7 @@ os.makedirs(DOWNLOAD_ROOT, exist_ok=True)
 
 
 def detect_site(url: str) -> str | None:
-    """Return 'facebook', 'youtube' or 'pinterest' for a supported URL, else None."""
+    """Return the site key ('facebook', 'youtube', ...) or 'web' for any other site, else None."""
     try:
         parsed = urlparse(url)
     except ValueError:
@@ -155,7 +155,8 @@ def detect_site(url: str) -> str | None:
     for site, hosts in SUPPORTED_SITES.items():
         if any(host == h or host.endswith("." + h) for h in hosts):
             return site
-    return None
+    # Any other site goes to yt-dlp's own extractors and its generic <video> finder.
+    return "web" if "." in host else None
 
 
 def safe_filename(name: str) -> str:
@@ -726,6 +727,34 @@ def ytdlp_entry_media(info: dict | None, post_url: str = "") -> list[dict]:
     Videos split into separate picture/sound streams are fetched with yt-dlp
     (by their position in the post) so the saved file has sound.
     """
+def web_page_media(url: str) -> tuple[list[dict], dict]:
+    """Videos on any web page that yt-dlp can't read itself: direct video files and
+    Vimeo/YouTube players, often hidden in the page's JSON (e.g. openai.com articles)."""
+    try:
+        req = urllib.request.Request(url, headers={**THUMB_HEADERS, "Accept-Language": "en-US,en;q=0.9"})
+        with urllib.request.urlopen(req, timeout=20) as r:
+            html = r.read(8 * 1024 * 1024).decode("utf-8", "replace")
+    except (urllib.error.URLError, OSError, ValueError):
+        return [], {}
+    html = html_lib.unescape(html.replace("\\u0026", "&").replace("\\/", "/"))
+    og_title = re.search(r'<meta[^>]+property="og:title"[^>]+content="([^"]+)"', html)
+    post = {"title": og_title.group(1)[:120]} if og_title else {}
+
+    def via_ytdlp(link):
+        item = media_item(link, "video", "mp4")
+        item["ytdl"] = {"url": smuggle_url(link, {"referer": url}), "index": None}  # embeds check the Referer
+        return item
+
+    items = []
+    for link in re.findall(r'https?://[^"\'\s<>\\]+?\.(?:mp4|webm|mov|m3u8)(?:\?[^"\'\s<>\\]*)?(?=["\'\s<>\\])', html):
+        items.append(via_ytdlp(link) if ".m3u8" in link else media_item(link, "video"))
+    for vid, h in re.findall(r'vimeo\.com/video/(\d+)(?:\?h=([0-9a-f]+))?', html):
+        items.append(via_ytdlp(f"https://player.vimeo.com/video/{vid}" + (f"?h={h}" if h else "")))
+    for vid in re.findall(r'youtube(?:-nocookie)?\.com/embed/([\w-]{11})', html):
+        items.append(via_ytdlp(f"https://www.youtube.com/watch?v={vid}"))
+    return items, post
+
+
     if not info:
         return []
     entries = info.get("entries") or [info]
@@ -774,6 +803,8 @@ def collect_post_media(site: str, url: str, info: dict | None) -> tuple[list[dic
         items, error, post = gallery_dl_media(url)
         if not items and site == "twitter":
             items = twitter_embed_media(url)
+    elif site == "web":
+        items, post = web_page_media(url)
 
     # Fill in missing sizes for images by reading the start of each file.
     missing = [i for i in items if i["kind"] == "image" and not (i["width"] and i["height"])]
@@ -945,7 +976,7 @@ def video_info():
     entry = video_entry(info)
     if not entry:
         # No video: list the post's images (and any direct videos) instead.
-        items, media_error, post = collect_post_media(site, url, info) if site in MEDIA_SITES else ([], None, {})
+        items, media_error, post = collect_post_media(site, url, info) if site in MEDIA_SITES | {"web"} else ([], None, {})
         if items:
             first = info or {}
             title = (first.get("title") or post.get("title") or first.get("description")

@@ -1,0 +1,11 @@
+{
+  "manifest_version": 3,
+  "name": "Video Downloader",
+  "version": "1.0",
+  "description": "Send the video on this page to your Video Downloader app.",
+  "permissions": ["contextMenus"],
+  "host_permissions": ["http://127.0.0.1:5757/*", "http://127.0.0.1:5000/*"],
+  "background": { "service_worker": "background.js" },
+  "action": { "default_title": "Download this video", "default_icon": "icon.png" },
+  "icons": { "128": "icon.png" }
+}
