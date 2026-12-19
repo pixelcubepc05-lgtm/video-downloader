@@ -1,11 +1,11 @@
 {
   "manifest_version": 3,
   "name": "Video Downloader",
-  "version": "1.0",
-  "description": "Send the video on this page to your Video Downloader app.",
-  "permissions": ["contextMenus"],
-  "host_permissions": ["http://127.0.0.1:5757/*", "http://127.0.0.1:5000/*"],
+  "version": "1.1",
+  "description": "Finds the videos a page plays and sends them to your Video Downloader app.",
+  "permissions": ["contextMenus", "webRequest", "storage"],
+  "host_permissions": ["<all_urls>"],
   "background": { "service_worker": "background.js" },
-  "action": { "default_title": "Download this video", "default_icon": "icon.png" },
+  "action": { "default_title": "Video Downloader", "default_icon": "icon.png", "default_popup": "popup.html" },
   "icons": { "128": "icon.png" }
 }

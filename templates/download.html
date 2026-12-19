@@ -943,7 +943,7 @@ footer{border-top:1px solid var(--line);padding:22px 20px 28px;text-align:center
     $('#loadUrl').textContent = qsUrl;
     let data;
     try {
-      const res = await fetch('/api/info', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ url: qsUrl }) });
+      const res = await fetch('/api/info', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ url: qsUrl, referer: new URLSearchParams(location.search).get('referer') || '' }) });
       data = await res.json().catch(() => ({ error: 'The server sent an unexpected answer.' }));
       if (!res.ok) { showError(data.error || 'Could not read this link.', !!data.login_required); return; }
     } catch (e) {

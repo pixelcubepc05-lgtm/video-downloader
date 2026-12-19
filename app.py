@@ -935,10 +935,17 @@ def local_gallery_response(site: str, url: str, local: dict):
 
 @app.post("/api/info")
 def video_info():
-    url = (request.get_json(silent=True) or {}).get("url", "").strip()
+    body = request.get_json(silent=True) or {}
+    url = str(body.get("url", "")).strip()
     site = detect_site(url)
     if not site:
         return jsonify(error=f"Please enter a valid {SITE_NAMES} link."), 400
+    # A stream link the extension caught only plays from its page, so yt-dlp sends that page as the
+    # Referer. Smuggled into the link itself, it also reaches the later download job.
+    referer = str(body.get("referer") or "").strip()
+    smuggled = site == "web" and bool(detect_site(referer)) and not re.search(r"\s", referer)
+    if smuggled:
+        url = smuggle_url(url, {"referer": referer})
     host = (urlparse(url).hostname or "").lower().removeprefix("www.")
     if host in SHORT_LINK_HOSTS:
         url = expand_short_link(url)
@@ -997,7 +1004,7 @@ def video_info():
             message += " Your saved login didn't work for this post; check the Login settings."
         return jsonify(error=message, login_required=login), 422
 
-    page_url = entry.get("webpage_url") or url
+    page_url = url if smuggled else entry.get("webpage_url") or url
     token = save_session(page_url, entry)
     session = SESSIONS[token]
     session.update(site=site, post_url=url, post_info=info if site in MEDIA_SITES else None)
