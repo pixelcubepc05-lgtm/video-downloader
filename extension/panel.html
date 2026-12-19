@@ -1,0 +1,53 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Video Downloader</title>
+<link rel="stylesheet" href="panel.css">
+</head>
+<body>
+  <header>
+    <img src="icon.png" alt="" width="22" height="22">
+    <h1>Video Downloader</h1>
+    <button id="status" class="status" title="Check again">…</button>
+  </header>
+
+  <section aria-labelledby="mainH">
+    <h2 id="mainH">This page</h2>
+    <div id="main" aria-live="polite"></div>
+    <label class="check"><input type="checkbox" id="compat" checked> Edit-ready video (H.264, opens in any editor)</label>
+    <button id="editor" class="secondary wide">Open in full editor</button>
+    <p class="hint">For cutting with in/out marks, frame grab, thumbnails, transcript and scenes.</p>
+  </section>
+
+  <section id="downloads" aria-labelledby="dlH" hidden>
+    <h2 id="dlH">Downloads</h2>
+    <ul id="dlList"></ul>
+  </section>
+
+  <section id="media" aria-labelledby="mediaH">
+    <div class="row">
+      <h2 id="mediaH">Videos and images</h2>
+      <button id="rescan" class="link">Scan again</button>
+    </div>
+    <div class="filters" role="group" aria-label="Show">
+      <button data-f="all" aria-pressed="true">All <span></span></button>
+      <button data-f="video" aria-pressed="false">Videos <span></span></button>
+      <button data-f="image" aria-pressed="false">Images <span></span></button>
+    </div>
+    <div class="row">
+      <button id="selAll" class="link">Select all</button>
+      <button id="clear" class="link">Clear</button>
+      <label class="check small"><input type="checkbox" id="small"> Show small images</label>
+    </div>
+    <p id="mediaHint" class="hint"></p>
+    <div id="grid"></div>
+  </section>
+
+  <footer>
+    <button id="dlSel" class="primary wide" disabled>Download selected (0)</button>
+  </footer>
+  <script src="common.js"></script>
+  <script src="panel.js"></script>
+</body>
+</html>

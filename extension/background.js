@@ -1,26 +1,7 @@
-// Desktop app listens on 5757, `python app.py` on 5000.
-const PORTS = [5757, 5000];
+importScripts("common.js");
 
-async function findApp() {
-  for (const port of PORTS) {
-    const base = `http://127.0.0.1:${port}`;
-    try {
-      if ((await fetch(base + "/", { method: "HEAD" })).ok) return base;
-    } catch {}
-  }
-  return null;
-}
-
-// referer: the page a caught stream came from; many sites refuse stream requests without it.
-async function send(url, tab, referer) {
-  if (!/^https?:/.test(url || "")) return;
-  const base = await findApp();
-  const query = new URLSearchParams({ url, ...(referer ? { referer } : {}) });
-  chrome.tabs.create({
-    url: base ? `${base}/download?${query}` : "not-running.html",
-    index: tab ? tab.index + 1 : undefined,
-  });
-}
+// Clicking the toolbar icon opens the side panel (panel.html).
+chrome.sidePanel.setPanelBehavior({ openPanelOnActionClick: true }).catch(() => {});
 
 /* ---------- catch the videos each tab plays ---------- */
 
@@ -45,14 +26,15 @@ function header(headers, name) {
 chrome.webRequest.onHeadersReceived.addListener(
   async (d) => {
     if (d.tabId < 0 || d.statusCode >= 400 || /^https?:\/\/(127\.0\.0\.1|localhost)[:/]/.test(d.url)) return;
-    // Pieces of a bigger video (e.g. Facebook's bytestart=): use "Download this page" for those sites.
+    // Pieces of a bigger video (e.g. Facebook's bytestart=): the page's own link gets those.
     if (/[?&](bytestart|byteend|range)=/.test(d.url)) return;
     const type = header(d.responseHeaders, "content-type").toLowerCase();
     const kind = kindOf(d.url, type);
     if (!kind) return;
     // Size: the full length, also when the player asked for one byte range of it.
     const range = header(d.responseHeaders, "content-range").match(/\/(\d+)$/);
-    const size = Number(range ? range[1] : header(d.responseHeaders, "content-length")) || null;
+    // Streams: this is only the playlist's size, not the video's, so none is shown.
+    const size = kind === "Video file" ? Number(range ? range[1] : header(d.responseHeaders, "content-length")) || null : null;
     if (kind === "Video file" && size && size < 200 * 1024) return; // icons, ads, tracking clips
 
     const list = await listFor(d.tabId);
@@ -70,27 +52,29 @@ function forget(tabId) {
   delete lists[tabId];
   chrome.storage.session.remove("t" + tabId);
 }
-chrome.tabs.onUpdated.addListener((tabId, info) => {
-  if (info.status === "loading" && info.url) { // a new page in this tab
-    forget(tabId);
-    chrome.action.setBadgeText({ tabId, text: "" });
-  }
-});
+// A new page in the tab. Hooked to the page request itself (not tabs.onUpdated, which can
+// arrive after the page's own video requests and would wipe them).
+chrome.webRequest.onBeforeRequest.addListener(
+  (d) => {
+    forget(d.tabId);
+    chrome.action.setBadgeText({ tabId: d.tabId, text: "" });
+  },
+  { urls: ["<all_urls>"], types: ["main_frame"] }
+);
 chrome.tabs.onRemoved.addListener(forget);
 
-/* ---------- popup and right-click menu ---------- */
-
-chrome.runtime.onMessage.addListener((msg) => {
-  if (msg.send) send(msg.send.url, msg.send.tab, msg.send.referer);
-});
+/* ---------- right-click menu: open the panel on the page or link ---------- */
 
 chrome.runtime.onInstalled.addListener(() => {
   chrome.contextMenus.create({
     id: "vd",
     title: "Download with Video Downloader",
-    contexts: ["page", "link", "video"],
+    contexts: ["page", "link", "video", "image"],
   });
 });
 
-// The app takes post links, not raw video files (often blob: URLs), so a video uses its page URL.
-chrome.contextMenus.onClicked.addListener((info, tab) => send(info.linkUrl || info.pageUrl, tab));
+chrome.contextMenus.onClicked.addListener((info, tab) => {
+  chrome.sidePanel.open({ windowId: tab.windowId }); // first: it must run inside the click
+  // The panel reads this and looks at the link instead of the page.
+  if (info.linkUrl) chrome.storage.session.set({ ["link" + tab.id]: info.linkUrl });
+});
