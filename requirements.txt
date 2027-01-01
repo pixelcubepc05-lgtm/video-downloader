@@ -4,3 +4,6 @@ pillow>=10.0
 gallery-dl>=1.28
 mcp>=2.3,<3
 certifi
+# The desktop window and tray icon (app_window.py)
+pywebview>=5; sys_platform == "win32"
+pystray; sys_platform == "win32"

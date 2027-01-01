@@ -16,15 +16,31 @@ jobs:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
+      - name: Check the tag matches the VERSION file (the app compares versions to offer updates)
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: pwsh
+        run: |
+          $v = (Get-Content VERSION -Raw).Trim()
+          if ("${{ github.ref_name }}" -ne "v$v") { throw "Tag ${{ github.ref_name }} doesn't match VERSION ($v). Change VERSION or the tag." }
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
       - uses: denoland/setup-deno@v2
         with:
           deno-version: v2.x
-      - name: Build
+      - name: Install Inno Setup (makes the Setup.exe installer)
         shell: pwsh
-        run: ./desktop/build.ps1
+        run: choco install innosetup -y --no-progress
+      - name: Build (app, zip, installer, lite package)
+        shell: pwsh
+        run: |
+          ./desktop/build.ps1
+          python desktop/build_lite.py
+      - name: Checksum of the installer (the app checks it before installing an update)
+        shell: pwsh
+        run: |
+          $h = (Get-FileHash dist/Video-Downloader-Setup.exe -Algorithm SHA256).Hash.ToLower()
+          Set-Content dist/Video-Downloader-Setup.exe.sha256 "$h  Video-Downloader-Setup.exe" -Encoding ascii -NoNewline
       - name: Rename zip
         shell: pwsh
         run: Move-Item "dist/Video Downloader.zip" "dist/Video-Downloader-windows-x64.zip"
@@ -33,10 +49,23 @@ jobs:
         run: |
           Expand-Archive "dist/Video-Downloader-windows-x64.zip" -DestinationPath "$env:RUNNER_TEMP/install"
           python desktop/smoke_test.py "$env:RUNNER_TEMP/install/Video Downloader/Video Downloader.exe"
+      - name: Test the installer (install, smoke test, uninstall)
+        shell: pwsh
+        run: |
+          $dir = "$env:RUNNER_TEMP\installed"
+          Start-Process "dist\Video-Downloader-Setup.exe" -ArgumentList "/VERYSILENT","/SUPPRESSMSGBOXES","/NORESTART","/DIR=`"$dir`"" -Wait
+          python desktop/smoke_test.py "$dir\Video Downloader.exe"
+          if ($LASTEXITCODE -ne 0) { throw "installed app failed the smoke test" }
+          Start-Process "$dir\unins000.exe" -ArgumentList "/VERYSILENT","/SUPPRESSMSGBOXES" -Wait
+          if (Test-Path "$dir\Video Downloader.exe") { throw "uninstall left the app behind" }
       - uses: actions/upload-artifact@v4
         with:
           name: Video-Downloader-windows-x64
-          path: dist/Video-Downloader-windows-x64.zip
+          path: |
+            dist/Video-Downloader-windows-x64.zip
+            dist/Video-Downloader-Setup.exe
+            dist/Video-Downloader-Setup.exe.sha256
+            dist/Video-Downloader-Lite.zip
 
   mac:
     strategy:
@@ -92,6 +121,14 @@ jobs:
           codesign --verify --deep --strict "$MNT/Video Downloader.app" && echo "signature: valid"
           "$MNT/Video Downloader.app/Contents/MacOS/Video Downloader" --self-test
           hdiutil detach "$MNT"
+      - name: Test the lite package's Mac launcher (first-run setup on a Mac)
+        run: |
+          python desktop/build_lite.py
+          mkdir -p "$RUNNER_TEMP/lite" && cd "$RUNNER_TEMP/lite"
+          unzip -q "$GITHUB_WORKSPACE/dist/Video-Downloader-Lite.zip"
+          cd "Video Downloader Lite"
+          test -x "Start Video Downloader.command" && echo "launcher is executable"
+          "./Start Video Downloader.command" --self-test < /dev/null
       - uses: actions/upload-artifact@v4
         with:
           name: Video-Downloader-mac-${{ matrix.arch }}
@@ -113,3 +150,5 @@ jobs:
           files: |
             out/*.zip
             out/*.dmg
+            out/*.exe
+            out/*.sha256

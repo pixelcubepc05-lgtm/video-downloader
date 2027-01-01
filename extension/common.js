@@ -12,6 +12,21 @@ async function findApp() {
   return null;
 }
 
+// Ask the launcher (set up once with desktop/launcher/install.py) to start the app in the tray.
+// Resolves to "" when it started, "setup" when the launcher isn't set up, or an error message.
+function startApp() {
+  return new Promise((done) => {
+    try {
+      chrome.runtime.sendNativeMessage("com.videodownloader.launcher", { cmd: "start" }, (r) => {
+        if (chrome.runtime.lastError) return done("setup");
+        done(r?.ok ? "" : r?.error || "The app didn't start.");
+      });
+    } catch {
+      done("setup");
+    }
+  });
+}
+
 // A name Windows, macOS and chrome.downloads all accept.
 function safeName(name, fallback = "download") {
   const s = String(name || "")

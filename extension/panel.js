@@ -38,16 +38,111 @@ const folder = () =>
 
 /* ---------- talking to the app ---------- */
 
-function showStatus() {
+function showStatus(text) {
   const s = $("#status");
-  s.textContent = base ? "App connected" : "App not running";
-  s.className = "status " + (base ? "ok" : "bad");
+  s.textContent = text || (base ? "App connected" : "Start app");
+  s.className = "status " + (text ? "wait" : base ? "ok" : "bad");
+  s.title = base ? "Check again" : "Start the Video Downloader app";
+}
+
+const DOWN = "The Video Downloader app isn't running.";
+const SETUP = "To let this panel start the app by itself, run once:  python desktop/launcher/install.py  " +
+  "(in the project folder). Or start the app from its Desktop icon, then press Start app.";
+let starting = null;   // one start at a time
+let startErr = "";    // what went wrong the last time the panel tried to start the app
+let autoTried = false; // the panel starts the app by itself once; after that, the Start app button
+
+// The "Starting the app" message with a progress bar. There's no real progress to read while
+// the app starts, so the bar eases toward the end (a start takes about 3-8 s) and fills on connect.
+let progress = [0, ""];
+function showStarting() {
+  const bar = el("div", { className: "bar", id: "startBar" }, el("i"));
+  bar.setAttribute("role", "progressbar");
+  bar.setAttribute("aria-label", "Starting the app");
+  bar.setAttribute("aria-valuemin", "0");
+  bar.setAttribute("aria-valuemax", "100");
+  $("#main").replaceChildren(
+    el("p", { className: "msg", textContent: "Starting the Video Downloader app…" }),
+    bar,
+    el("small", { className: "step", id: "startStep" }));
+  setProgress(...progress);
+}
+function setProgress(pct, text) {
+  progress = [pct, text];
+  const bar = $("#startBar"), step = $("#startStep");
+  if (bar) {
+    bar.firstChild.style.width = pct + "%";
+    bar.setAttribute("aria-valuenow", String(Math.round(pct)));
+  }
+  if (step) step.textContent = text;
+}
+
+// Start the app and wait until it answers. Resolves to "" or what went wrong.
+function launchApp() {
+  starting ||= (async () => {
+    showStatus("Starting app…");
+    setProgress(5, "Asking the launcher to start the app…");
+    const err = await startApp();
+    if (!err) {
+      const t0 = Date.now();
+      for (let i = 0; i < 60 && !(base = await findApp()); i++) {
+        const sec = (Date.now() - t0) / 1000;
+        setProgress(12 + 83 * (1 - Math.exp(-sec / 3)), `Waiting for the app to answer… ${Math.round(sec)} s`);
+        await new Promise((r) => setTimeout(r, 500));
+      }
+      if (base) {
+        setProgress(100, "Connected");
+        await new Promise((r) => setTimeout(r, 400)); // let the full bar show for a moment
+      }
+    }
+    showStatus();
+    starting = null;
+    progress = [0, ""];
+    startErr = err === "setup" ? SETUP : err || (base ? "" : "The app didn't answer. Start it from its Desktop icon.");
+    return startErr;
+  })();
+  return starting;
+}
+
+// "1.10" > "1.9"
+function newer(a, b) {
+  const part = (v) => (String(v).match(/\d+/g) || []).map(Number);
+  const x = part(a), y = part(b);
+  for (let i = 0; i < 3; i++) if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) > (y[i] || 0);
+  return false;
+}
+
+// The installed app may bring a newer extension (reload to use it) or have an update ready.
+async function checkUpdates() {
+  const n = $("#notice");
+  let s;
+  try { s = await (await fetch(base + "/api/update")).json(); } catch { return; } // older app: no updates
+  if (s.extension_version && newer(s.extension_version, chrome.runtime.getManifest().version)) {
+    n.replaceChildren("The extension was updated. ",
+      el("button", { className: "link", textContent: "Reload it", onclick: () => chrome.runtime.reload() }));
+  } else if (s.available) {
+    n.replaceChildren(`Video Downloader ${s.available.version} is available. `,
+      el("button", { className: "link", textContent: "Open the app to update",
+        onclick: () => fetch(base + "/api/desktop/show", { method: "POST" }) }));
+  } else {
+    n.replaceChildren();
+  }
+  n.hidden = !n.childNodes.length;
+}
+
+async function startAndReload() {
+  if ((base = await findApp())) return loadTab();
+  showStarting();
+  const err = await launchApp();
+  if (err) return mainMessage(DOWN, err, true);
+  infoCache.clear();
+  loadTab();
 }
 
 async function api(path, body) {
   base = base || (await findApp());
   showStatus();
-  const down = "The Video Downloader app isn't running. Start it, then press Retry.";
+  const down = DOWN;
   if (!base) throw new Error(down);
   let r;
   try {
@@ -69,7 +164,7 @@ async function api(path, body) {
 function mainMessage(text, detail, retry) {
   $("#main").replaceChildren(el("p", { className: "msg", textContent: text },
     detail ? el("small", { textContent: detail }) : null,
-    retry ? el("button", { className: "link", textContent: " Retry", onclick: loadTab }) : null));
+    retry ? el("button", { className: "primary start", textContent: "Start app", onclick: startAndReload }) : null));
 }
 
 async function analyse(url, seq) {
@@ -84,7 +179,7 @@ async function analyse(url, seq) {
     if (seq !== loadSeq) return;
     const down = !base;
     mainMessage(down ? e.message : "No single main video found here. Pick from the list below.",
-      down ? "" : e.message, down);
+      down ? startErr : e.message, down);
     return;
   }
   if (seq !== loadSeq) return;
@@ -356,7 +451,20 @@ async function loadTab() {
   $("#media").hidden = !web;
   $("#editor").disabled = !web;
   base = await findApp();
+  if (!base && !autoTried) { // panel opened and the app is off: start it
+    autoTried = true;
+    showStarting();
+    const err = await launchApp();
+    if (seq !== loadSeq) return;
+    if (err) mainMessage(DOWN, err, true);
+    if (err && !web) return;
+  } else if (!base && starting) { // still starting (from another tab): wait for it
+    showStarting();
+    await starting;
+    if (seq !== loadSeq) return;
+  }
   showStatus();
+  if (base) checkUpdates();
   if (!web) return mainMessage("Open a web page to find its videos and images.");
   const k = "link" + t.id; // set by the right-click menu
   const link = (await chrome.storage.session.get(k))[k];
@@ -381,7 +489,7 @@ setInterval(() => { if (!document.hidden) scan(); }, 3000); // picks up what scr
 
 /* ---------- buttons ---------- */
 
-$("#status").onclick = loadTab;
+$("#status").onclick = startAndReload;
 $("#rescan").onclick = scan;
 $("#small").onchange = applyFilter;
 $("#selAll").onclick = () => { for (const it of items.values()) if (visible(it)) it.check.checked = true; updateCounts(); };
@@ -396,7 +504,7 @@ for (const b of document.querySelectorAll(".filters button")) {
 $("#editor").onclick = async () => {
   base = base || (await findApp());
   showStatus();
-  if (!base) return mainMessage("The Video Downloader app isn't running. Start it, then press Retry.", "", true);
+  if (!base) return mainMessage(DOWN, "", true);
   chrome.tabs.create({ url: `${base}/download?${new URLSearchParams({ url: mainUrl || tab.url })}`, index: tab.index + 1 });
 };
 $("#dlSel").onclick = () => {

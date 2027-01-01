@@ -7,17 +7,29 @@ running. Closing the window hides it to the tray, so the browser extension keeps
 window back instead of starting a second copy.
 
 Run:    pythonw app_window.py      (pythonw: no console window)
+        pythonw app_window.py --tray   (start in the tray, no window: used by the browser
+                                        extension and by "Start with Windows")
 Needs:  pip install pywebview pystray     (Windows)
 """
 
 import ctypes
+import json
 import os
 import subprocess
 import sys
 import threading
 import urllib.request
 
+if len(sys.argv) > 1 and sys.argv[1].startswith("chrome-extension://"):
+    # The browser extension asks the installed app to start ("native messaging", see launcher.py).
+    sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "desktop", "launcher"))
+    import launcher
+
+    launcher.main()
+    sys.exit(0)
+
 import desktop  # shared start-up: data folder, log file, quiet helper processes, port checks
+import updater
 
 APP_NAME = desktop.APP_NAME
 PORT = desktop.PORT
@@ -44,8 +56,8 @@ def downloads_dir() -> str:
 def start_command() -> str:
     pythonw = os.path.join(os.path.dirname(sys.executable), "pythonw.exe")
     if desktop.FROZEN or not os.path.isfile(pythonw):
-        return f'"{sys.executable}"'
-    return f'"{pythonw}" "{os.path.abspath(__file__)}"'
+        return f'"{sys.executable}" --tray'
+    return f'"{pythonw}" "{os.path.abspath(__file__)}" --tray'
 
 
 def starts_with_windows() -> bool:
@@ -70,6 +82,16 @@ def set_start_with_windows(on: bool):
                 winreg.DeleteValue(k, APP_NAME)
             except FileNotFoundError:
                 pass
+
+
+def extension_version() -> str:
+    """Version of the extension that came with this app, so the side panel can offer to reload."""
+    folder = os.path.dirname(sys.executable) if desktop.FROZEN else HERE
+    try:
+        with open(os.path.join(folder, "extension", "manifest.json"), encoding="utf-8") as f:
+            return json.load(f).get("version", "")
+    except (OSError, ValueError):
+        return ""
 
 
 # --- second launch ----------------------------------------------------------------------------
@@ -107,6 +129,30 @@ class App:
                 return "", 403
             self.show()
             return {"ok": True}
+
+        # --- updates (updater.py): the state, and a button script on every page ---
+        @server.app.get("/api/update")
+        def _update_state():
+            return {**updater.state, "enabled": updater.ENABLED, "extension_version": extension_version()}
+
+        @server.app.post("/api/update/install")
+        def _update_install():
+            from flask import request
+
+            # JSON only: other websites can't send that to this address without the browser asking first
+            if request.remote_addr != "127.0.0.1" or not request.is_json:
+                return {"error": "Not allowed."}, 403
+            if not updater.state["available"]:
+                return {"error": "No update available."}, 400
+            updater.install(self.quit)
+            return {"ok": True}
+
+        @server.app.after_request
+        def _update_button(resp):
+            if resp.mimetype == "text/html" and not resp.direct_passthrough:
+                resp.set_data(resp.get_data().replace(
+                    b"</body>", b'<script src="/static/update.js" defer></script></body>', 1))
+            return resp
 
         port = desktop.free_port(PORT)
         self.httpd = make_server("127.0.0.1", port, server.app, threaded=True)
@@ -160,6 +206,8 @@ class App:
 
         menu = pystray.Menu(
             pystray.MenuItem("Open Video Downloader", lambda: self.show(), default=True),
+            pystray.MenuItem(lambda item: f"Update to {(updater.state['available'] or {}).get('version')}…",
+                             lambda: self.show(), visible=lambda item: bool(updater.state["available"])),
             pystray.MenuItem("Open download folder", lambda: os.startfile(downloads_dir())),
             pystray.Menu.SEPARATOR,
             pystray.MenuItem("Start with Windows", toggle_start, checked=lambda item: starts_with_windows()),
@@ -169,6 +217,12 @@ class App:
         image = Image.open(ICON_PNG if os.path.isfile(ICON_PNG) else ICON_ICO)
         self.tray = pystray.Icon("VideoDownloader", image, f"{APP_NAME} – running", menu)
         self.tray.run_detached()
+
+        def found(new):
+            self.tray.update_menu()  # shows the "Update to …" item
+            self.notify("Update available", f"{APP_NAME} {new['version']} is ready. Open the app and press Update.")
+
+        updater.watch(found)
 
     # --- downloads: save to Downloads (Edge's download list shows progress), tell when done ---
     def watch_downloads(self):
@@ -204,7 +258,8 @@ class App:
         if os.name == "nt":  # its own taskbar button and icon, not Python's
             ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("VideoDownloader.App")
         self.watch_downloads()
-        self.window = webview.create_window(APP_NAME, url, width=1440, height=920, min_size=(900, 600))
+        self.window = webview.create_window(APP_NAME, url, width=1440, height=920, min_size=(900, 600),
+                                            hidden=TRAY_ONLY)
         self.window.events.closing += self.on_closing
         webview.start(self.start_tray, private_mode=False, icon=ICON_ICO,
                       storage_path=os.path.join(desktop.DATA, "webview"))
@@ -216,7 +271,12 @@ class App:
             self.httpd.shutdown()
 
 
+TRAY_ONLY = "--tray" in sys.argv  # start in the tray, without showing the window
+
+
 def main():
+    if TRAY_ONLY and desktop.already_running(PORT):
+        return  # already running: nothing to do
     if ask_running_app_to_show():
         return
     if desktop.already_running(PORT):  # something else (e.g. "python desktop.py") holds the port

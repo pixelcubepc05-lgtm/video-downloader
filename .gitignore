@@ -7,3 +7,6 @@ logs/
 build/
 dist/
 dist-*/
+desktop/launcher/launcher.bat
+desktop/launcher/com.videodownloader.launcher.json
+desktop/launcher/*.log

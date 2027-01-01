@@ -1,13 +1,14 @@
 {
   "manifest_version": 3,
   "name": "Video Downloader",
-  "version": "1.2",
+  "version": "1.3",
   "description": "Download the videos and images on any page with your Video Downloader app.",
   "minimum_chrome_version": "116",
-  "permissions": ["contextMenus", "webRequest", "storage", "sidePanel", "scripting", "downloads"],
+  "permissions": ["contextMenus", "webRequest", "storage", "sidePanel", "scripting", "downloads", "nativeMessaging"],
   "host_permissions": ["<all_urls>"],
   "background": { "service_worker": "background.js" },
   "side_panel": { "default_path": "panel.html" },
   "action": { "default_title": "Video Downloader", "default_icon": "icon.png" },
-  "icons": { "128": "icon.png" }
+  "icons": { "128": "icon.png" },
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAvG+fGJO8xzZJE4ykc49poYruwluaVNHyvNLs7+JoPdATb48HkWKpD48zhzbQwZYe1w1lc0wTQQjZ9nSKxVJL6Q1UfVtxRA1Uqwx/yyOLo9bP4qawGiiPD3CScBfRgHJ4vfMLPMgegcZ4nA0UhMh2Y0glNOEzhkdlHwrp6jmwxQJh37dMyI/zv7KB/dqP+Am3oLk0bTEYDT6xNtBYLNSeclJ85emWWv8sQJTjlYNkNOtHSHhS2UHee7gwz8jmFOUkbov3jca9yCU3QwuK/COtd0E28NhbF5pJS9f23SDzBNEXhG4eJ2uijCVtzZthQMhtRWcfpOVeOAGfYKS5m1aLWQIDAQAB"
 }

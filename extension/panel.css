@@ -22,7 +22,8 @@ button:disabled { opacity: .45; cursor: default; }
 .wide { width: 100%; }
 .link { background: none; border: 0; padding: 2px 0; text-decoration: underline; color: var(--muted); }
 .status { border: 1px solid var(--line); background: none; border-radius: 99px; padding: 2px 9px; font-size: 12px; }
-.status.ok { color: var(--ok); } .status.bad { color: var(--bad); }
+.status.ok { color: var(--ok); } .status.bad { color: var(--bad); } .status.wait { color: var(--muted); }
+.start { display: block; margin-top: 10px; width: 100%; }
 .row { display: flex; align-items: center; gap: 12px; margin-bottom: 8px; }
 .row h2 { flex: 1; margin: 0; }
 .check { display: flex; align-items: center; gap: 6px; margin: 10px 0; }
@@ -65,3 +66,12 @@ button:disabled { opacity: .45; cursor: default; }
 [hidden] { display: none !important; }
 
 footer { position: fixed; bottom: 0; left: 0; right: 0; padding: 10px 14px; background: var(--bg); border-top: 1px solid var(--line); }
+
+.notice { margin: 0; padding: 8px 14px; border-bottom: 1px solid var(--line); font-size: 13px; }
+.notice .link { color: var(--fg); }
+
+/* "Starting the app" progress bar */
+.bar { height: 6px; margin: 10px 0 6px; border-radius: 99px; background: var(--line); overflow: hidden; }
+.bar i { display: block; height: 100%; width: 0; border-radius: inherit; background: var(--ok); transition: width .5s ease-out; }
+.step { color: var(--muted); font-size: 12px; }
+@media (prefers-reduced-motion: reduce) { .bar i { transition: none; } }
