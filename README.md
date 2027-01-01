@@ -38,7 +38,7 @@ Pages: `/` is the landing page (`templates/home.html`), `/download?url=...` is t
 (`templates/download.html`), and `/classic` is the previous single-page interface (`templates/index.html`),
 which also holds the **Login** settings.
 
-## Desktop app (Windows and macOS)
+## Desktop app and sharing it (Windows and macOS)
 
 `desktop.py` runs the same app as a desktop program: it starts the server and opens it in its own
 window (Edge, Chrome, Brave or Chromium in app mode), with no tabs or address bar. Downloads appear
@@ -46,42 +46,46 @@ in that window's download list with their size and progress. Closing the window 
 If none of those browsers is installed (e.g. a Mac with only Safari), it opens in the default
 browser instead and quits by itself after 30 minutes without use.
 
+**Which file to share**
+
+| The other computer has... | Share | Size |
+|---|---|---|
+| Windows, nothing installed | `Video-Downloader-Setup.exe`: installer with Start menu/desktop shortcuts and uninstall, no admin needed | ~87 MB |
+| Windows, nothing installed, no installing allowed | `Video Downloader.zip`: unzip anywhere, run `Video Downloader.exe` | ~250 MB |
+| Mac with Apple chip (M1–M4) | `Video-Downloader-mac-arm64.dmg` | ~100 MB |
+| Intel Mac | `Video-Downloader-mac-x86_64.dmg` | ~115 MB |
+| Windows, Mac or Linux **with Python 3.10+** | `Video-Downloader-Lite.zip`: source + launchers | ~150 KB |
+
+The **lite** package checks on first start what the computer already has. If its Python already
+has every library plus ffmpeg and Deno, the app runs right away. Otherwise only the missing parts
+are installed once into a private `.venv` folder next to it (internet needed, up to ~10 minutes;
+nothing else on the computer changes), and later starts take seconds. Start it with
+`Start Video Downloader.bat` (Windows) or `Start Video Downloader.command` (Mac; Linux:
+`bash "Start Video Downloader.command"`).
+
+**Building them**
+
 ```bash
-python desktop.py        # run from source, on Windows or macOS
+python desktop.py                                            # run from source
+powershell -ExecutionPolicy Bypass -File desktop\build.ps1   # Windows: dist\Video Downloader\, the zip and, with Inno Setup installed, Setup.exe
+bash desktop/build_mac.sh                                    # Mac (on a Mac): .app, .zip and .dmg
+python desktop/build_lite.py                                 # any system: dist\Video-Downloader-Lite.zip
 ```
 
-**Windows** — build on Windows:
+No Mac? `.github/workflows/desktop.yml` builds and tests everything on GitHub's machines: open the
+repository's **Actions** tab → **Build desktop apps** → **Run workflow**, then download the files
+from the run's **Artifacts**. Pushing a tag like `v1.0.0` also attaches them to a GitHub release.
+The workflow tests each build before upload: `desktop.py --self-test` (ffmpeg, Deno, pages, HTTPS, a real
+H.264 encode, the AI tools) on the zip, the installer, the .dmg and the lite package.
 
-```bash
-powershell -ExecutionPolicy Bypass -File desktop\build.ps1
-```
-
-You get `dist\Video Downloader\` (the .exe, its files, ffmpeg and Deno) and `dist\Video Downloader.zip`
-to share. Unzip anywhere on a Windows 10/11 PC and run `Video Downloader.exe`; the first time,
-Windows may say "Windows protected your PC": click **More info → Run anyway**.
-
-**macOS** — build on a Mac (PyInstaller can't make a Mac app on Windows):
-
-```bash
-bash desktop/build_mac.sh
-```
-
-You get `dist/Video Downloader.app` and `dist/Video-Downloader-mac-arm64.zip` (Apple Silicon) or
-`-x86_64.zip` (Intel), matching the Mac it was built on. Python, a self-contained ffmpeg and Deno are
-inside, so the other Mac needs nothing installed except Chrome, Edge or Brave for the app window.
-To install: unzip, drag **Video Downloader** into **Applications**, then the first time **right-click
-→ Open → Open** (the app isn't signed by Apple). On macOS 15+, if it still refuses, open
-**System Settings → Privacy & Security** and click **Open Anyway**, or run
-`xattr -dr com.apple.quarantine "/Applications/Video Downloader.app"`.
-
-**No Mac? Let GitHub build it.** `.github/workflows/desktop.yml` builds the Windows zip and both
-Mac zips (Apple Silicon and Intel) on GitHub's machines: push the code, open the repository's
-**Actions** tab → **Build desktop apps** → **Run workflow**, and download the zips from the run's
-**Artifacts**. Pushing a tag like `v1.0.0` also attaches them to a GitHub release.
+**First start on another computer:** the apps aren't code-signed, so Windows may say "Windows
+protected your PC" (**More info → Run anyway**), and a Mac asks once (**right-click → Open → Open**;
+on macOS 15+ maybe **System Settings → Privacy & Security → Open Anyway**).
 
 Where the packaged app keeps its login settings and logs: Windows `%APPDATA%\Video Downloader`,
-macOS `~/Library/Application Support/Video Downloader`. Conversions use the GPU when there is one:
-NVIDIA (NVENC) on Windows, Apple's encoder (VideoToolbox) on a Mac, otherwise the CPU.
+macOS `~/Library/Application Support/Video Downloader` (kept when the app is uninstalled).
+Conversions use the GPU when there is one: NVIDIA (NVENC) on Windows, Apple's encoder
+(VideoToolbox) on a Mac, otherwise the CPU.
 
 ## Use it from AI assistants (MCP)
 
@@ -102,45 +106,41 @@ and other assistants can use it. Ask things like *"download the 1080p clip from 
 Files go to `Downloads\Video Downloader` unless the assistant is given a `folder`. Times can be
 seconds (`83.5`) or `m:ss` (`1:23.5`). The server runs on your computer: no account or API key.
 
-**How to start it** (the assistant starts it for you once it's set up):
-- Packaged app on Windows: `"C:\path\to\Video Downloader\Video Downloader.exe" --mcp` (no Python needed)
-- Packaged app on macOS: `"/Applications/Video Downloader.app/Contents/MacOS/Video Downloader" --mcp`
-- From source: `python mcp_server.py` (needs `pip install -r requirements.txt`)
-
-Below, replace the path with where your `Video Downloader` folder is
-(on the build PC: `F:\Cluade\Softwares\facebook video downloader\dist\Video Downloader`).
-
-The app's own **Connect AI** page (`/connect-ai`) shows these settings with the right path already
-filled in for the computer it runs on, Windows or Mac. On a Mac the command is
-`/Applications/Video Downloader.app/Contents/MacOS/Video Downloader`.
+**How to start it** (the assistant starts it for you once it's set up): `python mcp_server.py`
+(needs `pip install -r requirements.txt`). Below, replace `C:\path\to\project` with this project's
+folder (on this PC: `F:\Cluade\Softwares\facebook video downloader`). The app's own **Connect AI**
+page (`/connect-ai`) shows these settings with the right paths already filled in.
+The installed desktop app needs no Python: use its program with `--mcp` instead
+(Windows `"%LOCALAPPDATA%\Programs\Video Downloader\Video Downloader.exe" --mcp`,
+macOS `"/Applications/Video Downloader.app/Contents/MacOS/Video Downloader" --mcp`).
 
 **Claude Desktop** — Settings → Developer → Edit Config (Windows
 `%APPDATA%\Claude\claude_desktop_config.json`, macOS `~/Library/Application Support/Claude/claude_desktop_config.json`),
 add inside `"mcpServers"`, then fully quit and reopen Claude:
 ```json
 "video-downloader": {
-  "command": "C:\\path\\to\\Video Downloader\\Video Downloader.exe",
-  "args": ["--mcp"]
+  "command": "python",
+  "args": ["C:\path\to\project\mcp_server.py"]
 }
 ```
 
 **Claude Code**:
 ```bash
-claude mcp add video-downloader -- "C:\path\to\Video Downloader\Video Downloader.exe" --mcp
+claude mcp add video-downloader -- python "C:\path\to\project\mcp_server.py"
 ```
 
 **Codex** (app, CLI and IDE extension share `%USERPROFILE%\.codex\config.toml` on Windows, `~/.codex/config.toml` on macOS):
 ```toml
 [mcp_servers.video-downloader]
-command = 'C:\path\to\Video Downloader\Video Downloader.exe'
-args = ["--mcp"]
+command = 'python'
+args = ['C:\path\to\project\mcp_server.py']
 tool_timeout_sec = 900   # long downloads; the default is 60 s
 ```
 
-**Cursor / VS Code / other MCP apps**: add a stdio server with the same command and `--mcp` argument.
+**Cursor / VS Code / other MCP apps**: add a stdio server with the same command and arguments.
 
 **ChatGPT** only connects to MCP servers on a public `https://` address, so it needs a tunnel:
-1. Run `"Video Downloader.exe" --mcp-http` (serves `http://127.0.0.1:5758/mcp`).
+1. Run `python mcp_server.py --http` (serves `http://127.0.0.1:5758/mcp`).
 2. Open a tunnel, e.g. `cloudflared tunnel --url http://127.0.0.1:5758 --http-host-header localhost:5758`.
 3. In ChatGPT: Settings → Apps & Connectors → Advanced → turn on Developer mode → Create, and
    enter `https://<your-tunnel>.trycloudflare.com/mcp` with no authentication.

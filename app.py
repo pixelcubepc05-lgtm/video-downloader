@@ -39,9 +39,9 @@ from yt_dlp.utils import DownloadCancelled, DownloadError, smuggle_url
 
 app = Flask(__name__)
 
-# Secure (HTTPS) connections need a list of trusted certificate authorities. On macOS (and in the
-# packaged app) Python doesn't use the system's list, so every urllib request (preview, fast
-# downloads, transcripts, thumbnails, scene finding) failed with CERTIFICATE_VERIFY_FAILED.
+# Secure (HTTPS) connections need a list of trusted certificate authorities. On macOS, python.org's
+# Python doesn't use the system's list, so every urllib request (preview, fast downloads,
+# transcripts, thumbnails, scene finding) can fail with CERTIFICATE_VERIFY_FAILED.
 # Point Python at certifi's list, unless the user already set their own. Windows keeps using
 # its own certificate store.
 if sys.platform != "win32":
@@ -69,12 +69,19 @@ SITE_NAMES = "video page"
 SHORT_LINK_HOSTS = {"pin.it", "t.co", "lnkd.in", "redd.it", "vm.tiktok.com", "vt.tiktok.com"}
 # Sites whose posts can hold several images/videos (carousels, galleries, threads).
 MEDIA_SITES = {"instagram", "twitter", "reddit", "linkedin", "pinterest", "facebook", "tiktok"}
-HAS_GALLERY_DL = importlib.util.find_spec("gallery_dl") is not None
+def has_gallery_dl() -> bool:
+    """Checked on each use (not once at start-up), so installing it doesn't need a restart."""
+    importlib.invalidate_caches()
+    return importlib.util.find_spec("gallery_dl") is not None
+
+
+def gallery_dl_missing(what: str) -> str:
+    return (f"{what} needs gallery-dl, which the Python running this app can't find. Install it with: "
+            f'"{sys.executable}" -m pip install gallery-dl')
 
 PROJECT_DIR = os.path.dirname(os.path.abspath(__file__))  # code, templates, static
-# Login settings and logs. The desktop app keeps them in its own data folder (Windows
-# %APPDATA%\Video Downloader, macOS ~/Library/Application Support/Video Downloader)
-# (the program folder may be read-only); run from source they stay in the project folder.
+# Login settings and logs: in the project folder unless VD_DATA_DIR says otherwise (the desktop
+# app sets it to its own data folder, since the program folder may be read-only).
 DATA_DIR = os.environ.get("VD_DATA_DIR") or PROJECT_DIR
 SETTINGS_FILE = os.path.join(DATA_DIR, "settings.json")
 COOKIES_FILE = os.path.join(DATA_DIR, "cookies.txt")
@@ -613,8 +620,8 @@ def post_meta_from(meta: dict) -> dict:
 
 def gallery_dl_media(url: str) -> tuple[list[dict], str | None, dict]:
     """List every file gallery-dl finds in a post. Returns (items, error, post meta)."""
-    if not HAS_GALLERY_DL:
-        return [], "gallery-dl is not installed (pip install gallery-dl).", {}
+    if not has_gallery_dl():
+        return [], gallery_dl_missing("Saving this post's images"), {}
     cmd = [*GALLERY_DL_CMD, "--dump-json", *gallery_cookie_args()]
     try:
         r = subprocess.run([*cmd, url], capture_output=True, text=True, timeout=90,
@@ -720,13 +727,6 @@ def linkedin_page_media(url: str) -> tuple[list[dict], dict]:
     return [media_item(img, "image", "jpg") for _, img in found.values()], post
 
 
-def ytdlp_entry_media(info: dict | None, post_url: str = "") -> list[dict]:
-    """Images/videos from a yt-dlp result (e.g. Instagram carousels).
-
-    Image-only entries have no formats; their largest thumbnail is the photo.
-    Videos split into separate picture/sound streams are fetched with yt-dlp
-    (by their position in the post) so the saved file has sound.
-    """
 def web_page_media(url: str) -> tuple[list[dict], dict]:
     """Videos on any web page that yt-dlp can't read itself: direct video files and
     Vimeo/YouTube players, often hidden in the page's JSON (e.g. openai.com articles)."""
@@ -755,6 +755,13 @@ def web_page_media(url: str) -> tuple[list[dict], dict]:
     return items, post
 
 
+def ytdlp_entry_media(info: dict | None, post_url: str = "") -> list[dict]:
+    """Images/videos from a yt-dlp result (e.g. Instagram carousels).
+
+    Image-only entries have no formats; their largest thumbnail is the photo.
+    Videos split into separate picture/sound streams are fetched with yt-dlp
+    (by their position in the post) so the saved file has sound.
+    """
     if not info:
         return []
     entries = info.get("entries") or [info]
@@ -848,8 +855,8 @@ def tiktok_local(url: str) -> tuple[dict | None, str | None]:
     gives 403), so the post is saved locally and everything works from that copy.
     gallery-dl takes TikTok's player stream, which has no watermark.
     """
-    if not HAS_GALLERY_DL:
-        return None, "TikTok needs gallery-dl: run  pip install gallery-dl"
+    if not has_gallery_dl():
+        return None, gallery_dl_missing("TikTok")
     folder = os.path.join(DOWNLOAD_ROOT, "tt-" + uuid.uuid4().hex)
     os.makedirs(folder)
     cmd = [*GALLERY_DL_CMD, *gallery_cookie_args(), "-D", folder,
@@ -933,6 +940,27 @@ def local_gallery_response(site: str, url: str, local: dict):
                    uploader=local["uploader"], thumbnail=None, media=public_media(items))
 
 
+class WarningLog:
+    """yt-dlp logger that stays quiet but remembers why a video had no formats."""
+    REASON = re.compile(r"not a bot|sign in|log ?in|private|unavailable|your age|age-restricted|blocked|removed|"
+                        r"country|members|premiere|live event|requested format", re.I)
+
+    def __init__(self):
+        self.reason = None
+
+    def debug(self, msg):
+        pass
+
+    info = debug
+
+    def warning(self, msg):
+        if self.reason is None and self.REASON.search(msg or ""):
+            self.reason = msg
+
+    def error(self, msg):
+        self.warning(msg)
+
+
 @app.post("/api/info")
 def video_info():
     body = request.get_json(silent=True) or {}
@@ -971,6 +999,11 @@ def video_info():
     opts = base_opts() | {"ignore_no_formats_error": True}
     if site in MEDIA_SITES - {"facebook", "pinterest"}:
         opts["noplaylist"] = False
+    # With ignore_no_formats_error, the reason a video has no formats (e.g. YouTube's "confirm
+    # you're not a bot") arrives only as a warning; keep it so we can show it instead of a
+    # generic "nothing found".
+    warnings = WarningLog()
+    opts["logger"] = warnings
     info, error = None, None
     try:
         with YoutubeDL(opts) as ydl:
@@ -979,6 +1012,8 @@ def video_info():
         error = clean_error(e)
     except Exception as e:  # noqa: BLE001
         error = f"Unexpected error: {e}"
+    if not error and not video_entry(info) and warnings.reason:
+        error = clean_error(Exception(warnings.reason))
 
     entry = video_entry(info)
     if not entry:
@@ -997,7 +1032,9 @@ def video_info():
             )
         message = error or media_error or "No video or images were found in this post."
         login = needs_login(message) or (site == "reddit" and cookie_source() is None)
-        if login and cookie_source() is None:
+        if login and "not a bot" in message:
+            pass  # clean_error already explains YouTube's bot check and the Login fix
+        elif login and cookie_source() is None:
             message = (f"{SITE_TITLES.get(site, 'This site')} only shows this post to logged-in users. "
                        "Turn on Login in Settings to use your own browser login, then try again.")
         elif login:
@@ -1209,7 +1246,7 @@ def get_settings():
         browsers=list(COOKIE_BROWSERS),
         cookie_file=os.path.isfile(COOKIES_FILE),
         active=source[0] if source else None,
-        gallery_dl=HAS_GALLERY_DL,
+        gallery_dl=has_gallery_dl(),
     )
 
 
