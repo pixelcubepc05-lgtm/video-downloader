@@ -147,6 +147,68 @@ class App:
             updater.install(self.quit)
             return {"ok": True}
 
+        @server.app.post("/api/update/check")
+        def _update_check():
+            from flask import request
+
+            if request.remote_addr != "127.0.0.1" or not request.is_json:
+                return {"error": "Not allowed."}, 403
+            try:
+                updater.check()
+            except OSError as e:
+                return {"error": f"GitHub didn't answer ({e})."}, 502
+            return {**updater.state, "enabled": updater.ENABLED}
+
+        # --- the app's own screens: a sidebar instead of the website's header (templates/_sidebar.html) ---
+        # The app window opens /app, which marks its own browser storage with a cookie. Chrome has separate
+        # storage, so pages opened there (e.g. the extension's "Open in editor") keep the website's style.
+        def in_app() -> bool:
+            from flask import request
+
+            return request.cookies.get("vd_app") == "1"
+
+        server.app.context_processor(lambda: {"desktop": in_app()})
+
+        @server.app.get("/app")
+        def _app_start():
+            from flask import redirect
+
+            resp = redirect("/download")
+            resp.set_cookie("vd_app", "1", max_age=10 * 365 * 86400, httponly=True, samesite="Strict")
+            return resp
+
+        @server.app.before_request
+        def _app_home():
+            from flask import redirect, request
+
+            if request.path == "/" and in_app():  # the website's landing page: the app starts on Download
+                return redirect("/download")
+
+        @server.app.get("/settings")
+        def _settings():
+            from flask import redirect, render_template
+
+            return render_template("settings.html") if in_app() else redirect("/")
+
+        @server.app.route("/api/desktop/startup", methods=["GET", "POST"])
+        def _startup():
+            from flask import request
+
+            if request.method == "POST":
+                if request.remote_addr != "127.0.0.1" or not request.is_json:
+                    return {"error": "Not allowed."}, 403
+                set_start_with_windows(bool((request.get_json(silent=True) or {}).get("on")))
+            return {"on": starts_with_windows()}
+
+        @server.app.post("/api/desktop/open-downloads")
+        def _open_downloads():
+            from flask import request
+
+            if request.remote_addr != "127.0.0.1" or not request.is_json:
+                return {"error": "Not allowed."}, 403
+            os.startfile(downloads_dir())
+            return {"ok": True}
+
         @server.app.after_request
         def _update_button(resp):
             if resp.mimetype == "text/html" and not resp.direct_passthrough:
@@ -158,7 +220,7 @@ class App:
         self.httpd = make_server("127.0.0.1", port, server.app, threaded=True)
         threading.Thread(target=self.httpd.serve_forever, daemon=True).start()
         print(f"{APP_NAME} on http://127.0.0.1:{port}  ffmpeg: {server.FFMPEG_PATH or 'not found'}")
-        return f"http://127.0.0.1:{port}/"
+        return f"http://127.0.0.1:{port}/app"
 
     # --- window ---
     def show(self):
@@ -258,7 +320,7 @@ class App:
         if os.name == "nt":  # its own taskbar button and icon, not Python's
             ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("VideoDownloader.App")
         self.watch_downloads()
-        self.window = webview.create_window(APP_NAME, url, width=1440, height=920, min_size=(900, 600),
+        self.window = webview.create_window(APP_NAME, url, width=1200, height=800, min_size=(900, 600),
                                             hidden=TRAY_ONLY)
         self.window.events.closing += self.on_closing
         webview.start(self.start_tray, private_mode=False, icon=ICON_ICO,

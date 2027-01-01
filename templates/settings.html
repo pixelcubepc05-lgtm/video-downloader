@@ -1,0 +1,138 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Settings — Video Downloader</title>
+<link rel="icon" type="image/png" href="/static/icon.png">
+<script>
+  // Apply the saved theme before the page paints (same setting as the editor's).
+  (function () { try { var t = localStorage.getItem("vd-theme"); if (t) document.documentElement.setAttribute("data-theme", t); } catch (e) {} })();
+</script>
+<style>body { margin: 0; background: var(--d-bg); }</style>
+</head>
+<body class="desktop">
+{% include "_sidebar.html" %}
+<main class="dpage">
+  <h1>Settings</h1>
+  <p class="muted">Changes save right away.</p>
+
+  <h2 id="loginH">Site logins</h2>
+  <div class="card" role="group" aria-labelledby="loginH">
+    <div class="row">
+      <div><strong><label for="browser">Use a browser's login</label></strong>
+        <span class="muted">For private or age-restricted videos. The app reads that browser's cookies when it needs them.</span></div>
+      <select id="browser"><option value="">Off</option></select>
+    </div>
+    <div class="row">
+      <div><strong>cookies.txt file</strong>
+        <span class="muted" id="cookieState">Checking…</span></div>
+      <input type="file" id="cookieFile" accept=".txt,text/plain" hidden>
+      <button type="button" class="btn ghost" id="cookieUpload">Choose file</button>
+      <button type="button" class="btn ghost" id="cookieRemove" hidden>Remove</button>
+    </div>
+  </div>
+  <p class="note" id="loginNote" role="status"></p>
+
+  <h2 id="appH">App</h2>
+  <div class="card" role="group" aria-labelledby="appH">
+    <div class="row">
+      <div><strong id="startupL">Start with Windows</strong>
+        <span class="muted">Starts in the tray, so the browser extension always finds the app.</span></div>
+      <label class="switch"><input type="checkbox" id="startup" aria-labelledby="startupL"><span></span></label>
+    </div>
+    <div class="row">
+      <div><strong>Downloads</strong><span class="muted">Files are saved in your Downloads folder.</span></div>
+      <button type="button" class="btn ghost" id="openFolder">Open folder</button>
+    </div>
+    <div class="row">
+      <div><strong><label for="theme">Theme</label></strong></div>
+      <select id="theme"><option value="">Same as Windows</option><option value="light">Light</option><option value="dark">Dark</option></select>
+    </div>
+  </div>
+  <p class="note" id="appNote" role="status"></p>
+
+  <h2 id="updH">Updates</h2>
+  <div class="card" role="group" aria-labelledby="updH">
+    <div class="row">
+      <div><strong id="version">Version …</strong><span class="muted" id="updState"></span></div>
+      <button type="button" class="btn ghost" id="checkUpd">Check for updates</button>
+    </div>
+  </div>
+</main>
+<script>
+(() => {
+  const $ = (id) => document.getElementById(id);
+  const note = (el, text, kind = "") => { el.textContent = text; el.className = "note " + kind; };
+  const json = (url, body) => fetch(url, body === undefined ? {} : {
+    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) })
+    .then(async (r) => { const d = await r.json().catch(() => ({})); if (!r.ok) throw new Error(d.error || `Error ${r.status}`); return d; });
+
+  // --- site logins (the same settings as the classic page) ---
+  async function loadLogins() {
+    const d = await json("/api/settings");
+    const sel = $("browser");
+    if (sel.options.length === 1) for (const b of d.browsers) sel.add(new Option(b[0].toUpperCase() + b.slice(1), b));
+    sel.value = d.browser || "";
+    $("cookieState").textContent = d.cookie_file ? "A cookies.txt file is in use." : "None. Export one with a 'Get cookies.txt' browser extension.";
+    $("cookieRemove").hidden = !d.cookie_file;
+  }
+  $("browser").onchange = async (e) => {
+    note($("loginNote"), e.target.value ? "Checking that browser's login…" : "");
+    try {
+      const d = await json("/api/settings", { browser: e.target.value });
+      note($("loginNote"), e.target.value ? `On: using ${e.target.selectedOptions[0].text}'s login (${d.cookies} cookies).` : "Browser login is off.", "ok");
+    } catch (err) { note($("loginNote"), err.message, "bad"); }
+    loadLogins();
+  };
+  $("cookieUpload").onclick = () => $("cookieFile").click();
+  $("cookieFile").onchange = async () => {
+    const body = new FormData();
+    body.append("file", $("cookieFile").files[0]);
+    const r = await fetch("/api/settings/cookies", { method: "POST", body });
+    const d = await r.json().catch(() => ({}));
+    note($("loginNote"), r.ok ? `cookies.txt saved (${d.cookies} cookies).` : d.error || "Couldn't save it.", r.ok ? "ok" : "bad");
+    $("cookieFile").value = "";
+    loadLogins();
+  };
+  $("cookieRemove").onclick = async () => {
+    await fetch("/api/settings/cookies", { method: "DELETE" });
+    note($("loginNote"), "cookies.txt removed.", "ok");
+    loadLogins();
+  };
+
+  // --- app ---
+  json("/api/desktop/startup").then((d) => { $("startup").checked = d.on; }).catch(() => { $("startup").disabled = true; });
+  $("startup").onchange = async (e) => {
+    try {
+      const d = await json("/api/desktop/startup", { on: e.target.checked });
+      note($("appNote"), d.on ? "The app will start with Windows." : "The app won't start with Windows.", "ok");
+    } catch (err) { e.target.checked = !e.target.checked; note($("appNote"), err.message, "bad"); }
+  };
+  $("openFolder").onclick = () => json("/api/desktop/open-downloads", {}).catch((err) => note($("appNote"), err.message, "bad"));
+  try { $("theme").value = localStorage.getItem("vd-theme") || ""; } catch {}
+  $("theme").onchange = (e) => {
+    const t = e.target.value;
+    try { t ? (localStorage.setItem("vd-theme", t), localStorage.setItem("theme", t)) : (localStorage.removeItem("vd-theme"), localStorage.removeItem("theme")); } catch {}
+    t ? document.documentElement.setAttribute("data-theme", t) : document.documentElement.removeAttribute("data-theme");
+  };
+
+  // --- updates ---
+  function showUpdate(s) {
+    $("version").textContent = `Version ${s.current}`;
+    $("updState").textContent = !s.enabled ? "Updates come with the installed app (this copy runs from source)."
+      : s.available ? `Version ${s.available.version} is ready. Press Update in the sidebar.` : "You have the latest version.";
+    $("checkUpd").hidden = !s.enabled;
+  }
+  json("/api/update").then(showUpdate).catch(() => {});
+  $("checkUpd").onclick = async () => {
+    $("updState").textContent = "Checking…";
+    try { showUpdate(await json("/api/update/check", {})); }
+    catch (err) { $("updState").textContent = `Couldn't check: ${err.message}`; }
+  };
+
+  loadLogins().catch((err) => note($("loginNote"), err.message, "bad"));
+})();
+</script>
+</body>
+</html>

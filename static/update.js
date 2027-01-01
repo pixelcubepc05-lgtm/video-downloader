@@ -3,6 +3,13 @@
   const get = () => fetch("/api/update").then((r) => r.json());
   let s;
   try { s = await get(); } catch { return; }
+  const slot = document.getElementById("vd-update-slot"); // the desktop sidebar
+  if (slot) {
+    const ver = document.createElement("div");
+    ver.className = "side-version";
+    ver.textContent = `Version ${s.current}`;
+    slot.append(ver);
+  }
   if (!s.enabled) return;
 
   const btn = document.createElement("button");
@@ -36,7 +43,13 @@
     }, 700);
   };
 
-  document.body.append(btn, live);
+  if (slot) {
+    btn.style.cssText = "";
+    btn.className = "side-update";
+    slot.append(btn, live);
+  } else {
+    document.body.append(btn, live);
+  }
   show();
   setInterval(async () => { // a check can find an update while the page is open
     if (s.status === "idle" || s.status === "error") try { s = await get(); show(); } catch {}

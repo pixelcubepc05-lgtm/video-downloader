@@ -460,7 +460,72 @@ footer{border-top:1px solid var(--line);padding:22px 20px 28px;text-align:center
 .scope button.on .chk svg{opacity:1}
 </style>
 </head>
-<body>
+<body{% if desktop %} class="desktop"{% endif %}>
+{% if desktop %}
+{% include "_sidebar.html" %}
+{% if request.args.get('url') %}
+<form class="linkbar" id="linkForm" role="search">
+  <label class="sr" for="linkUrl">Video or post link</label>
+  <input id="linkUrl" name="url" type="url" placeholder="Paste a video, reel, short or post link" autocomplete="off" required>
+  <button type="submit">Fetch</button>
+</form>
+{% else %}
+<main class="home" id="home">
+  <h1>
+    Every clip
+    <span class="h-tile t-red" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M8 5.5v13l11-6.5z" fill="#fff"/></svg></span>
+    and frame
+    <span class="h-tile t-blue" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="5" width="16" height="14" rx="2"/><path d="m4 16 5-5 4 4 2-2 5 5"/></svg></span><br>
+    ready for
+    <span class="h-tile t-orange" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><circle cx="6" cy="7" r="2.5"/><circle cx="6" cy="17" r="2.5"/><path d="M8.2 8.3 20 18M8.2 15.7 20 6"/></svg></span>
+    your edit
+  </h1>
+  <p class="sub">Download videos, frames, photos and sound from YouTube, Facebook, Instagram, TikTok and 1000+ other sites.
+    Files open straight in Premiere Pro, DaVinci Resolve and CapCut.</p>
+
+  <form class="fetch" id="linkForm" autocomplete="off" novalidate>
+    <svg class="lead" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/></svg>
+    <label for="hUrl" class="sr">Video link</label>
+    <input id="hUrl" name="url" type="url" inputmode="url" placeholder="Paste a video, reel, short or post link…">
+    <button type="button" class="paste" id="hPaste">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="8" y="3" width="8" height="4" rx="1"/><path d="M16 5h2a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2h2"/></svg>Paste
+    </button>
+    <button type="submit" class="h-go">Fetch video
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg>
+    </button>
+  </form>
+  <p class="fetch-msg" id="hMsg" role="status">Tip: press Ctrl + V anywhere, or drop a link on the window.</p>
+
+  <div class="checks">
+    <span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12 5 5 9-10"/></svg>No sign-up</span>
+    <span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12 5 5 9-10"/></svg>No TikTok watermark</span>
+    <span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12 5 5 9-10"/></svg>Up to 4K, edit-ready</span>
+    <span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12 5 5 9-10"/></svg>Saved to your Downloads folder</span>
+  </div>
+  <div class="links">
+    <button type="button" class="pill" id="hExample">Try an example</button>
+    <button type="button" class="pill" id="hFolder">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>Open downloads folder</button>
+  </div>
+
+  <section class="can" aria-label="What you can do">
+    <div><svg class="t-red" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></svg>
+      <strong>Download video</strong><p>Any quality up to 4K, or just the sound as MP3.</p></div>
+    <div><svg class="t-orange" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="6" cy="7" r="2.5"/><circle cx="6" cy="17" r="2.5"/><path d="M8.2 8.3 20 18M8.2 15.7 20 6"/></svg>
+      <strong>Trim a clip</strong><p>Pick a start and end, save only that part.</p></div>
+    <div><svg class="t-blue" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="5" width="16" height="14" rx="2"/><path d="m4 16 5-5 4 4 2-2 5 5"/></svg>
+      <strong>Frame grab</strong><p>Save any moment as a full-size PNG.</p></div>
+    <div><svg style="background:#1d7a46" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg>
+      <strong>Photos from a post</strong><p>Every image and video in a post, in one go.</p></div>
+  </section>
+
+  <section id="recentBox" hidden>
+    <div class="recent-h"><h2>Recent</h2><button type="button" id="clearRecent">Clear</button></div>
+    <ul class="recent-list" id="recent"></ul>
+  </section>
+</main>
+{% endif %}
+{% endif %}
 
 <!-- ============ NAV ============ -->
 <header class="nav">
@@ -487,7 +552,7 @@ footer{border-top:1px solid var(--line);padding:22px 20px 28px;text-align:center
 </header>
 
 <!-- ============ LOADING ============ -->
-<section class="state" id="loading">
+<section class="state" id="loading"{% if desktop and not request.args.get('url') %} hidden{% endif %}>
   <div class="card">
     <div class="spinner" aria-hidden="true"></div>
     <h1>Reading the link…</h1>
@@ -916,7 +981,7 @@ footer{border-top:1px solid var(--line);padding:22px 20px 28px;text-align:center
 
   /* ---------- load ---------- */
   const qsUrl = (new URLSearchParams(location.search).get('url') || '').trim();
-  if (!qsUrl) { location.replace('/'); return; }
+  if (!qsUrl) { if (!document.body.classList.contains('desktop')) location.replace('/'); return; } // the app shows its start screen
 
   function show(which){
     $('#loading').hidden = which !== 'loading';
