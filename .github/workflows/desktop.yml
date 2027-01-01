@@ -41,6 +41,9 @@ jobs:
         run: |
           $h = (Get-FileHash dist/Video-Downloader-Setup.exe -Algorithm SHA256).Hash.ToLower()
           Set-Content dist/Video-Downloader-Setup.exe.sha256 "$h  Video-Downloader-Setup.exe" -Encoding ascii -NoNewline
+      - name: Extension zip (for people who only want the browser extension; unzip, then Load unpacked)
+        shell: pwsh
+        run: Compress-Archive extension dist/Video-Downloader-extension.zip
       - name: Rename zip
         shell: pwsh
         run: Move-Item "dist/Video Downloader.zip" "dist/Video-Downloader-windows-x64.zip"
@@ -66,6 +69,7 @@ jobs:
             dist/Video-Downloader-Setup.exe
             dist/Video-Downloader-Setup.exe.sha256
             dist/Video-Downloader-Lite.zip
+            dist/Video-Downloader-extension.zip
 
   mac:
     strategy:
