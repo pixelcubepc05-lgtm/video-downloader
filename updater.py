@@ -19,7 +19,7 @@ import threading
 import time
 import urllib.request
 
-REPO = "pixelcubeteamwork2-del/video-downloader"
+REPO = "pixelcubepc05-lgtm/video-downloader"
 TEST_URL = os.environ.get("VD_UPDATE_URL", "")
 API = TEST_URL or f"https://api.github.com/repos/{REPO}/releases/latest"
 TRUSTED = "" if TEST_URL else f"https://github.com/{REPO}/releases/download/"  # downloads only from there
